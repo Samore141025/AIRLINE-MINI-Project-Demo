@@ -4,6 +4,7 @@ import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
 import os
+import requests
 from PIL import Image
 
 try:
@@ -59,6 +60,18 @@ st.markdown("""
         background-color: #00b0d4;
         box-shadow: 0 0 15px rgba(0,212,255,0.4);
     }
+    /* Hide the expand/fullscreen button on sidebar images (logo) */
+    [data-testid="stSidebar"] [data-testid="stImage"] button {
+        display: none !important;
+    }
+    /* Change cursor to pointer for selectbox and hide text cursor for "no writing" feel */
+    div[data-baseweb="select"] {
+        cursor: pointer !important;
+    }
+    div[data-baseweb="select"] input {
+        cursor: pointer !important;
+        caret-color: transparent !important;
+    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -85,7 +98,7 @@ else:
 
 st.sidebar.markdown("### 🔍 Enterprise Intelligence")
 page = st.sidebar.selectbox("Navigate Dashboard", [
-    "Overview & Insights", 
+    "Overview", 
     "Operational EDA", 
     "AI Delay Prediction",
     "Route Network Analysis",
@@ -93,9 +106,10 @@ page = st.sidebar.selectbox("Navigate Dashboard", [
     "Airport Deep Dive (BOM)",
     "Sustainability & Fuel Index",
     "Flight Weather Advisory",
-    "Passenger Sentiment Analysis", # New Module
-    "Strategic 3D Global Map" # New Module
-])
+    "Passenger Sentiment Analysis",
+    "Dynamic Revenue Yield",
+    "Strategic 3D Globe"
+], label_visibility="collapsed")
 
 st.sidebar.markdown("---")
 st.sidebar.caption("System Status: **Live** 🌏")
@@ -108,7 +122,7 @@ with st.sidebar.expander("📡 Live Operations Feed"):
     st.progress(random.random())
     st.caption("System Latency: 42ms")
 
-if page == "Overview & Insights":
+if page == "Overview":
     st.title("🚀 Airline Operational Intelligence")
     
     # Hero Metrics
@@ -259,11 +273,35 @@ elif page == "Route Network Analysis":
         except Exception as e:
             st.error(f"Network Visualization Error: {e}")
 
-elif page == "Strategic 3D Global Map":
+elif page == "Strategic 3D Globe":
     st.title("🌐 Global Trajectory Visualization")
-    st.info("Visualizing Great Circle routes and inter-hub connectivity in high-fidelity 3D.")
     
-    # Generate mock geographic route data
+    live_mode = st.toggle("🛰️ Enable Live Flight Radar (OpenSky API)", value=False)
+    
+    if live_mode:
+        st.info("Streaming anonymized real-time global aircraft positions. Data provided by OpenSky Network.")
+        try:
+            r = requests.get('https://opensky-network.org/api/states/all', timeout=10)
+            data = r.json()['states']
+            # Limit to 300 aircraft for performance
+            df_live = pd.DataFrame(data[:300], columns=['icao24', 'callsign', 'origin_country', 'time_position', 
+                                                       'last_contact', 'lon', 'lat', 'baro_altitude', 'on_ground', 
+                                                       'velocity', 'true_track', 'vertical_rate', 'sensors', 
+                                                       'geo_altitude', 'squawk', 'spi', 'position_source'])
+            st.success(f"Tracked {len(df_live)} aircraft in real-time.")
+        except Exception as e:
+            st.warning("Could not reach OpenSky API. Displaying high-fidelity simulated live traffic instead.")
+            # Mock live data
+            mock_live = []
+            for _ in range(100):
+                mock_live.append({
+                    'lat': random.uniform(-60, 70),
+                    'lon': random.uniform(-180, 180),
+                    'callsign': f"FL-{random.randint(1000, 9999)}"
+                })
+            df_live = pd.DataFrame(mock_live)
+    
+    # Generate mock geographic route data (Background)
     geo_data = []
     for _ in range(200):
         o = df_airports.sample(1).iloc[0]
@@ -280,18 +318,30 @@ elif page == "Strategic 3D Global Map":
     
     fig = go.Figure()
 
-    # Add routes as lines on globe
-    for _, row in df_geo.sample(50).iterrows():
+    if not live_mode:
+        # Add routes as lines on globe
+        for _, row in df_geo.sample(50).iterrows():
+            fig.add_trace(go.Scattergeo(
+                locationmode = 'country names',
+                lon = [row['lon'], row['d_lon']],
+                lat = [row['lat'], row['d_lat']],
+                mode = 'lines',
+                line = dict(width = 1, color = 'cyan'),
+                opacity = 0.4,
+            ))
+    
+    # Add nodes (Airports or Live Flights)
+    if live_mode:
         fig.add_trace(go.Scattergeo(
             locationmode = 'country names',
-            lon = [row['lon'], row['d_lon']],
-            lat = [row['lat'], row['d_lat']],
-            mode = 'lines',
-            line = dict(width = 1, color = 'cyan'),
-            opacity = 0.4,
+            lon = df_live['lon'],
+            lat = df_live['lat'],
+            hoverinfo = 'text',
+            text = df_live['callsign'],
+            mode = 'markers',
+            marker = dict(size = 4, color = '#ffdf00', symbol='triangle-up')
         ))
-
-    # Add nodes (Airports)
+    
     fig.add_trace(go.Scattergeo(
         locationmode = 'country names',
         lon = df_airports['Longitude'],
@@ -299,7 +349,7 @@ elif page == "Strategic 3D Global Map":
         hoverinfo = 'text',
         text = df_airports['City'],
         mode = 'markers',
-        marker = dict(size = 8, color = '#00d4ff', line = dict(width = 2, color = 'white'))
+        marker = dict(size = 8 if not live_mode else 4, color = '#00d4ff', line = dict(width = 1, color = 'white'))
     ))
 
     fig.update_layout(
@@ -373,36 +423,69 @@ elif page == "Pricing & Revenue Trends":
         
     with col_f2:
         st.subheader("Booking Window Impact")
-        try:
-            fig = px.scatter(df_pricing.sample(500), x='Days_to_Departure', y='Fare_INR', color='Class', 
-                            trendline="lowess", template="plotly_dark", opacity=0.7)
-            st.plotly_chart(fig, width="stretch")
-        except:
-             st.info("Install `statsmodels` to see trendline overlays.")
-             fig = px.scatter(df_pricing.sample(500), x='Days_to_Departure', y='Fare_INR', color='Class', template="plotly_dark")
-             st.plotly_chart(fig, width="stretch")
+        # Display scatter without trendline to avoid statsmodels dependency issues
+        fig = px.scatter(df_pricing.sample(500), x='Days_to_Departure', y='Fare_INR', color='Class', 
+                        template="plotly_dark", opacity=0.7, title="Fare vs Booking Window")
+        st.plotly_chart(fig, width="stretch")
 
 elif page == "Airport Deep Dive (BOM)":
     st.title("🏢 BOM Hub Deep Dive")
     st.markdown("#### Operational Capacity Analysis for Chhatrapati Shivaji Maharaj International")
     
-    col_d1, col_d2 = st.columns([2, 1])
+    tab_core, tab_ground = st.tabs(["📊 Terminal Analytics", "⏱️ Ground Handling Optimizer"])
     
-    with col_d1:
-        st.subheader("Hourly Passenger Throughput")
-        fig = px.area(df_ops, x='Hour', y='Passenger_Flow', color='Terminal', template="plotly_dark", color_discrete_sequence=['#00d4ff', '#00ff88'])
-        st.plotly_chart(fig, width="stretch")
+    with tab_core:
+        col_d1, col_d2 = st.columns([2, 1])
         
-    with col_d2: # FIXED col_right error here
-        st.subheader("Revenue Generation Ratio")
-        rev_by_terminal = df_ops.groupby('Terminal', observed=True)['Revenue_Estimate'].sum().reset_index()
-        fig = px.pie(rev_by_terminal, values='Revenue_Estimate', names='Terminal', template="plotly_dark", hole=0.5)
+        with col_d1:
+            st.subheader("Hourly Passenger Throughput")
+            fig = px.area(df_ops, x='Hour', y='Passenger_Flow', color='Terminal', template="plotly_dark", color_discrete_sequence=['#00d4ff', '#00ff88'])
+            st.plotly_chart(fig, width="stretch")
+            
+        with col_d2: # FIXED col_right error here
+            st.subheader("Revenue Generation Ratio")
+            rev_by_terminal = df_ops.groupby('Terminal', observed=True)['Revenue_Estimate'].sum().reset_index()
+            fig = px.pie(rev_by_terminal, values='Revenue_Estimate', names='Terminal', template="plotly_dark", hole=0.5)
+            st.plotly_chart(fig, width="stretch")
+            
+        st.subheader("Top Airline Market Share at BOM")
+        bom_freq = df_flights[df_flights['Origin'] == 'BOM']['Airline'].value_counts().reset_index()
+        fig = px.bar(bom_freq, x='Airline', y='count', color='Airline', template="plotly_dark", text_auto=True)
         st.plotly_chart(fig, width="stretch")
+
+    with tab_ground:
+        st.subheader("Ground Operations & Turnaround Performance (TAT)")
+        st.write("Tracking the efficiency of ground handling teams between flight landing and pushback.")
         
-    st.subheader("Top Airline Market Share at BOM")
-    bom_freq = df_flights[df_flights['Origin'] == 'BOM']['Airline'].value_counts().reset_index()
-    fig = px.bar(bom_freq, x='Airline', y='count', color='Airline', template="plotly_dark", text_auto=True)
-    st.plotly_chart(fig, width="stretch")
+        # Simulate TAT data
+        ground_data = []
+        for airline in df_flights['Airline'].unique()[:5]:
+            tat = random.randint(35, 65)
+            ground_data.append({
+                'Airline': airline,
+                'Avg_TAT_Min': tat,
+                'Target_TAT': 45,
+                'Efficiency': 45/tat * 100
+            })
+        df_ground = pd.DataFrame(ground_data)
+        
+        col_g1, col_g2 = st.columns(2)
+        with col_g1:
+            fig = px.bar(df_ground, x='Airline', y='Avg_TAT_Min', color='Avg_TAT_Min', 
+                         color_continuous_scale='RdYlGn_r', title="Carrier Turnaround Time (Minutes)")
+            fig.add_hline(y=45, line_dash="dash", line_color="white", annotation_text="Industry Target")
+            st.plotly_chart(fig, width="stretch")
+            
+        with col_g2:
+            st.metric("Total Ground Incidents (Today)", "0", "Normal")
+            avg_tat = df_ground['Avg_TAT_Min'].mean()
+            st.metric("Average Hub TAT", f"{avg_tat:.1f} min", f"{avg_tat-45:.1f} vs Target")
+            
+        st.markdown("### Specialized Resource Allocation")
+        res_col1, res_col2, res_col3 = st.columns(3)
+        res_col1.info("**Baggage Teams:** 12 Active")
+        res_col2.success("**Fueling Trucks:** 8 Ready")
+        res_col3.warning("**Gate Availability:** 92%")
 
 elif page == "Sustainability & Fuel Index":
     st.title("🍃 Aviation Sustainability Index")
@@ -454,6 +537,102 @@ elif page == "Flight Weather Advisory":
         })
         fig = px.bar(risk_df, x='Airport', y='Risk_Level', color='Risk_Level', color_continuous_scale='YlOrRd', template="plotly_dark")
         st.plotly_chart(fig, width="stretch")
+
+elif page == "Dynamic Revenue Yield":
+    st.title("💹 Dynamic Revenue & Yield Intelligence")
+    st.info("Optimizing profitability through predictive pricing and operational cost simulation.")
+    
+    tab_fare, tab_sim = st.tabs(["🔮 Fare Prediction Engine", "📉 'What-If' Profit Simulator"])
+    
+    with tab_fare:
+        st.subheader("Price Forecasting for Optimal Booking")
+        col_f1, col_f2 = st.columns(2)
+        
+        with col_f1:
+            route = st.selectbox("Select Route Segment", df_pricing['Route'].unique())
+            travel_class = st.selectbox("Service Class", df_pricing['Class'].unique())
+            
+        with col_f2:
+            days_out = st.slider("Days Before Departure", 1, 90, 30)
+            seasonal_demand = st.select_slider("Expected Market Demand", options=["Low", "Standard", "High", "Peak"], value="Standard")
+        
+        if st.button("Generate Fare Forecast", type="primary"):
+            # Simple heuristic model for demonstration
+            base_fare = df_pricing[(df_pricing['Route'] == route) & (df_pricing['Class'] == travel_class)]['Fare_INR'].mean()
+            if np.isnan(base_fare): base_fare = 5000
+            
+            # Demand factor
+            d_map = {"Low": 0.85, "Standard": 1.0, "High": 1.25, "Peak": 1.5}
+            # Booking window factor (inverse parabolic)
+            days_factor = 1 + (max(0, 15 - days_out) * 0.05) + (max(0, days_out - 60) * -0.01)
+            
+            predicted_price = base_fare * d_map[seasonal_demand] * days_factor
+            
+            st.markdown("---")
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Predicted Fare", f"₹{predicted_price:,.0f}", f"{((predicted_price/base_fare)-1)*100:.1f}% vs Avg")
+            c2.metric("Confidence Score", "88.4%", "High")
+            c3.metric("Recommended Action", "Book Now" if days_out < 14 else "Wait")
+            
+            # Trend visualization
+            days_range = np.arange(1, 91)
+            f_trends = [base_fare * d_map[seasonal_demand] * (1 + (max(0, 15 - d) * 0.05) + (max(0, d - 60) * -0.01)) for d in days_range]
+            fig = px.line(x=days_range, y=f_trends, labels={'x': 'Days to Departure', 'y': 'Estimated Fare (INR)'}, 
+                          title="Price Trajectory over Booking Window", template="plotly_dark")
+            fig.add_vline(x=days_out, line_dash="dash", line_color="orange", annotation_text="Your Date")
+            st.plotly_chart(fig, width="stretch")
+
+    with tab_sim:
+        st.subheader("Global Margin Sensitivity Analysis")
+        st.write("Simulate how operational cost fluctuations impact your airline's net profitability.")
+        
+        col_s1, col_s2 = st.columns([1, 2])
+        
+        with col_s1:
+            st.markdown("### Cost Drivers")
+            fuel_price_idx = st.slider("Fuel Price Variance (%)", -50, 100, 0)
+            tax_rate = st.slider("Airport Tax Adjustment (%)", -20, 50, 0)
+            load_factor = st.slider("Avg Passenger Load Factor (%)", 50, 100, 82)
+            
+        with col_s2:
+            # Baseline assumptions
+            total_revenue = df_pricing['Fare_INR'].sum() * 10  # Mocked scale
+            base_fuel_cost = total_revenue * 0.30
+            base_taxes = total_revenue * 0.15
+            base_other = total_revenue * 0.40
+            
+            # Simulated costs
+            sim_fuel = base_fuel_cost * (1 + fuel_price_idx/100)
+            sim_taxes = base_taxes * (1 + tax_rate/100)
+            sim_rev = total_revenue * (load_factor/82)
+            
+            sim_profit = sim_rev - (sim_fuel + sim_taxes + base_other)
+            base_profit = total_revenue - (base_fuel_cost + base_taxes + base_other)
+            
+            prof_margin = (sim_profit / sim_rev) * 100
+            
+            kpi1, kpi2 = st.columns(2)
+            kpi1.metric("Simulated Net Profit", f"₹{sim_profit/1e7:.2f} Cr", f"{(sim_profit - base_profit)/1e6:.1f} M change")
+            kpi2.metric("New Operating Margin", f"{prof_margin:.1f}%", f"{prof_margin - (base_profit/total_revenue*100):.1f}% pts")
+            
+            # Waterfall chart or Bar
+            cost_labels = ['Revenue', 'Fuel Cost', 'Taxes', 'Other Ops', 'Net Profit']
+            cost_values = [sim_rev, -sim_fuel, -sim_taxes, -base_other, sim_profit]
+            
+            fig = go.Figure(go.Waterfall(
+                name = "Profit Breakdown", orientation = "v",
+                measure = ["relative", "relative", "relative", "relative", "total"],
+                x = cost_labels,
+                textposition = "outside",
+                text = [f"₹{v/1e7:.1f}Cr" for v in cost_values],
+                y = cost_values,
+                connector = {"line":{"color":"rgb(63, 63, 63)"}},
+                increasing = {"marker":{"color":"#00ff88"}},
+                decreasing = {"marker":{"color":"#ff4b4b"}},
+                totals = {"marker":{"color":"#00d4ff"}}
+            ))
+            fig.update_layout(title = "Margin Waterfall Analysis", template="plotly_dark", showlegend = False)
+            st.plotly_chart(fig, width="stretch")
 
 st.sidebar.markdown("---")
 if st.sidebar.button("Force Refresh Systems cache"):
